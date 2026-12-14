@@ -8,7 +8,7 @@ import PackageDescription
 let package = Package(
     name: "Shock",
     defaultLocalization: "en",
-    platforms: [.iOS(.v15), .macOS(.v11)],
+    platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(
             name: "Shock",
@@ -22,7 +22,7 @@ let package = Package(
         ),
         .package(
             url: "https://github.com/apple/swift-nio",
-            exact: "2.103.0",
+            exact: "2.106.0",
         ),
     ],
     targets: [

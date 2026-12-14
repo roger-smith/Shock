@@ -8,7 +8,6 @@ import NIOHTTP1
 class MockNIOHttpServer: MockNIOBaseServer, MockHttpServer {
     
     private let responseFactory: MockHTTPResponseFactory
-    private var httpHandler: MockNIOHTTPHandler?
     private var router = MockNIOHTTPRouter()
     private var middleware = [Middleware]()
     private var routeMiddleware: MockRoutesMiddleware?
@@ -22,11 +21,13 @@ class MockNIOHttpServer: MockNIOBaseServer, MockHttpServer {
     func start(_ port: Int, forceIPv4: Bool, priority: DispatchQoS.QoSClass) throws {
         try start(port) { (channel) -> EventLoopFuture<Void> in
             channel.pipeline.configureHTTPServerPipeline(withErrorHandling: true).flatMap {
-                self.httpHandler = MockNIOHTTPHandler(responseFactory: self.responseFactory,
-                                                      router: self.router,
-                                                      middleware: self.middleware,
-                                                      notFoundHandler: self.notFoundHandler)
-                return channel.pipeline.addHandler(self.httpHandler!)
+                // One handler per connection, kept local: connections are set up concurrently on
+                // different event loop threads, so storing it in a shared property raced and over-released it
+                let httpHandler = MockNIOHTTPHandler(responseFactory: self.responseFactory,
+                                                     router: self.router,
+                                                     middleware: self.middleware,
+                                                     notFoundHandler: self.notFoundHandler)
+                return channel.pipeline.addHandler(httpHandler)
             }
         }
     }

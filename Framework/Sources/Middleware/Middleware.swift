@@ -3,7 +3,8 @@
 import Foundation
 import NIO
 
-public typealias HandlerClosure = (MiddlewareRequestContext, MiddlewareResponseContext) -> Void
+/// Route and not-found handlers run on the server's threads
+public typealias HandlerClosure = @Sendable (MiddlewareRequestContext, MiddlewareResponseContext) -> Void
 
 public protocol MiddlewareRequestContext: MockHttpRequest {
     var path: String { get }
@@ -28,7 +29,8 @@ public protocol MiddlewareContext {
     var next: () -> Void { get }
 }
 
-public protocol Middleware {
+/// Middleware is shared by every connection, which the server handles on several threads
+public protocol Middleware: Sendable {
     func execute(withContext context: MiddlewareContext)
 }
 
@@ -54,11 +56,6 @@ class MiddlewareService {
         }
     }
     
-    private class _MiddlewareResponseContext: MiddlewareResponseContext {
-        var statusCode: Int = 0
-        var headers: [String: String] = [:]
-        var responseBody: Data?
-    }
     
     private struct _MiddlewareContext: MiddlewareContext {
         let requestContext: MiddlewareRequestContext
@@ -75,34 +72,36 @@ class MiddlewareService {
         self.notFoundHandler = notFoundHandler
     }
     
-    func executeAll(forRequest request: MockNIOHTTPRequest) -> EventLoopFuture<MiddlewareContext?> {
-        let promise = request.eventLoop.makePromise(of: MiddlewareContext?.self)
-        
-        request.eventLoop.execute {
-            // _MiddlewareResponseContext is a reference type that is updated across the registered middlewares
-            let responseContext = _MiddlewareResponseContext()
-            let context = self.executeAll(forRequest: request, middleware: self.middleware, responseContext: responseContext)
-            promise.succeed(context)
-        }
-        
-        return promise.futureResult
+    /// Runs on the connection's event loop, which owns the request and response for its whole lifetime
+    func executeAll(forRequest request: MockNIOHTTPRequest) -> MiddlewareContext {
+        // MockMiddlewareResponseContext is a reference type that is updated across the registered middlewares
+        let responseContext = MockMiddlewareResponseContext()
+        let requestContext = _MiddlewareRequestContext(request: request)
+        return execute(fromIndex: 0, requestContext: requestContext, responseContext: responseContext)
     }
     
     @discardableResult
-    private func executeAll(forRequest request: MockNIOHTTPRequest, middleware: [Middleware], responseContext: MiddlewareResponseContext) -> MiddlewareContext? {
-        
-        let requestContext = _MiddlewareRequestContext(request: request)
-        
+    private func execute(fromIndex index: Int, requestContext: MiddlewareRequestContext, responseContext: MiddlewareResponseContext) -> MiddlewareContext {
         let context = _MiddlewareContext(requestContext: requestContext,
                                          responseContext: responseContext,
                                          notFoundHandler: notFoundHandler) {
-            if middleware.count > 1 {
-                self.executeAll(forRequest: request, middleware: Array(middleware[1...]), responseContext: responseContext)
+            if index + 1 < self.middleware.count {
+                self.execute(fromIndex: index + 1, requestContext: requestContext, responseContext: responseContext)
             }
         }
         
-        middleware.first?.execute(withContext: context)
+        if middleware.indices.contains(index) {
+            middleware[index].execute(withContext: context)
+        }
         
         return context
     }
+}
+
+final class MockMiddlewareResponseContext: MiddlewareResponseContext {
+    var statusCode: Int = 0
+    var headers: [String: String] = [:]
+    var responseBody: Data?
+    /// Set by timeout routes: send nothing and close the connection after this long, so the client times out first
+    var closeAfter: TimeAmount?
 }

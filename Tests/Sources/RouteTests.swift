@@ -3,6 +3,7 @@
 import Shock
 import XCTest
 
+@MainActor
 class RouteTests: ShockTestCase {
     func testSimpleRoute() {
         let route: MockHTTPRoute = .simple(method: .get, urlPath: "/simple", code: 200, filename: "testSimpleRoute.txt")

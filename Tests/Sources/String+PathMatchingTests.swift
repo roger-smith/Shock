@@ -3,6 +3,7 @@
 import XCTest
 @testable import Shock
 
+@MainActor
 class String_PathMatchingTests: XCTestCase {
 
     func testNoTokenPathsMatch() {

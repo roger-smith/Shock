@@ -4,7 +4,7 @@ import Foundation
 
 public struct ClosureMiddleware: Middleware {
     
-    public typealias Closure = (_ request: MiddlewareRequestContext,
+    public typealias Closure = @Sendable (_ request: MiddlewareRequestContext,
                                 _ response: MiddlewareResponseContext,
                                 _ next: () -> Void) -> Void
         

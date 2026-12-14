@@ -6,8 +6,8 @@ import NIO
 class MockNIOSocketHandler: ChannelInboundHandler {
     typealias InboundIn = ByteBuffer
     typealias OutboundOut = ByteBuffer
-    typealias LoggingClosure = (String?) -> Void
-    typealias SocketDataHandler = (Data, LoggingClosure?) -> Void
+    typealias LoggingClosure = @Sendable (String?) -> Void
+    typealias SocketDataHandler = @Sendable (Data, LoggingClosure?) -> Void
     
     private var received: Data?
     private var loggingClosure: LoggingClosure?

@@ -5,12 +5,9 @@ import Foundation
 struct MockRoutesMiddleware: Middleware {
         
     let router: MockNIOHTTPRouter
-
-    let responseFactory: MockHTTPResponseFactory
     
-    init(router: MockNIOHTTPRouter, responseFactory: MockHTTPResponseFactory) {
+    init(router: MockNIOHTTPRouter) {
         self.router = router
-        self.responseFactory = responseFactory
     }
     
     func execute(withContext context: MiddlewareContext) {

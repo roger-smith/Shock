@@ -3,20 +3,21 @@
 import XCTest
 @testable import Shock
 
+@MainActor
 class ApiCallRequestDataTests: XCTestCase {
     
     var server: MockServer!
     
-    override func setUp() {
-        super.setUp()
+    override func setUp() async throws {
+        try await super.setUp()
         server = MockServer(portRange: 9090...9099, bundle: Bundle.module)
         server.shouldSendNotFoundForMissingRoutes = true
         server.start()
     }
     
-    override func tearDown() {
+    override func tearDown() async throws {
         server.stop()
-        super.tearDown()
+        try await super.tearDown()
     }
     
     func testGetApiCallRequestData() {

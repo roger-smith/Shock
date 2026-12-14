@@ -2,7 +2,7 @@
 
 import Foundation
 
-public enum MockHTTPMethod: String {
+public enum MockHTTPMethod: String, Sendable {
     case get = "GET"
     case head = "HEAD"
     case post = "POST"

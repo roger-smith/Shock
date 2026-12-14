@@ -4,7 +4,7 @@ import Foundation
 
 protocol MockHttpRouter {
     var requiresRouteMiddleware: Bool { get }
-    mutating func register(route: MockHTTPRoute, handler: HandlerClosure?)
+    func register(route: MockHTTPRoute, handler: HandlerClosure?)
 }
 
 protocol MockHttpServer {

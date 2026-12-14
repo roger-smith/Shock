@@ -35,8 +35,9 @@ internal struct MockSocketResponseFactory {
         var handlers = [MockNIOSocketHandler.SocketDataHandler]()
         
         addResponseFromRoute(route: route, to: &handlers)
+        let allHandlers = handlers
         return { (data, logger) in
-            handlers.forEach { $0(data, logger) }
+            allHandlers.forEach { $0(data, logger) }
         }
     }
 }

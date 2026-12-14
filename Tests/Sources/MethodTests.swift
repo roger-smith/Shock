@@ -3,6 +3,7 @@
 import XCTest
 import Shock
 
+@MainActor
 class MethodTests: ShockTestCase {
     
     func testGETRequest() {
@@ -71,10 +72,11 @@ class MethodTests: ShockTestCase {
         
         let expectation = self.expectation(description: "Expect 200 response with response body")
         
-        HTTPClient.post(url: "\(server.hostURL)/auth") { code, body, _, _ in
+        let hostURL = server.hostURL
+        HTTPClient.post(url: "\(hostURL)/auth") { code, body, _, _ in
             XCTAssertEqual(code, 200)
             XCTAssertEqual(body, "testSimpleRoute test fixture\n")
-            HTTPClient.post(url: "\(self.server.hostURL)/simple") { code, body, _, _ in
+            HTTPClient.post(url: "\(hostURL)/simple") { code, body, _, _ in
                 XCTAssertEqual(code, 200)
                 XCTAssertEqual(body, "")
                 expectation.fulfill()

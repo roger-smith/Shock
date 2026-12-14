@@ -69,6 +69,7 @@ Run `netstat -anptcp | grep LISTEN` to check which ports are in use.")
     
     public func stop() {
         httpServer.stop()
+        socketServer?.stop()
         loggingClosure?("SUCCESS: Closed server on port: \(selectedHTTPPort)")
     }
     
@@ -125,7 +126,7 @@ Run `netstat -anptcp | grep LISTEN` to check which ports are in use.")
                 response.headers["Location"] = destination
                 return
             case .timeout(_, _, let timeoutInSeconds):
-                sleep(UInt32(timeoutInSeconds))
+                (response as? MockMiddlewareResponseContext)?.closeAfter = .seconds(Int64(timeoutInSeconds))
                 return
             default:
                 break

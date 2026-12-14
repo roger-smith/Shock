@@ -54,11 +54,6 @@ class MiddlewareService {
         }
     }
     
-    private class _MiddlewareResponseContext: MiddlewareResponseContext {
-        var statusCode: Int = 0
-        var headers: [String: String] = [:]
-        var responseBody: Data?
-    }
     
     private struct _MiddlewareContext: MiddlewareContext {
         let requestContext: MiddlewareRequestContext
@@ -75,12 +70,12 @@ class MiddlewareService {
         self.notFoundHandler = notFoundHandler
     }
     
-    func executeAll(forRequest request: MockNIOHTTPRequest) -> EventLoopFuture<MiddlewareContext?> {
-        let promise = request.eventLoop.makePromise(of: MiddlewareContext?.self)
+    func executeAll(forRequest request: MockNIOHTTPRequest) -> EventLoopFuture<MiddlewareContext> {
+        let promise = request.eventLoop.makePromise(of: MiddlewareContext.self)
         
         request.eventLoop.execute {
-            // _MiddlewareResponseContext is a reference type that is updated across the registered middlewares
-            let responseContext = _MiddlewareResponseContext()
+            // MockMiddlewareResponseContext is a reference type that is updated across the registered middlewares
+            let responseContext = MockMiddlewareResponseContext()
             let context = self.executeAll(forRequest: request, middleware: self.middleware, responseContext: responseContext)
             promise.succeed(context)
         }
@@ -89,7 +84,7 @@ class MiddlewareService {
     }
     
     @discardableResult
-    private func executeAll(forRequest request: MockNIOHTTPRequest, middleware: [Middleware], responseContext: MiddlewareResponseContext) -> MiddlewareContext? {
+    private func executeAll(forRequest request: MockNIOHTTPRequest, middleware: [Middleware], responseContext: MiddlewareResponseContext) -> MiddlewareContext {
         
         let requestContext = _MiddlewareRequestContext(request: request)
         
@@ -105,4 +100,12 @@ class MiddlewareService {
         
         return context
     }
+}
+
+final class MockMiddlewareResponseContext: MiddlewareResponseContext {
+    var statusCode: Int = 0
+    var headers: [String: String] = [:]
+    var responseBody: Data?
+    /// Set by timeout routes: send nothing and close the connection after this long, so the client times out first
+    var closeAfter: TimeAmount?
 }

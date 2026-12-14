@@ -33,29 +33,11 @@ class MockNIOHTTPHandler {
         _ = context.writeAndFlush(self.wrapOutboundOut(.end(trailers)))
     }
     
-    private func stringForHTTPMethod(_ method: HTTPMethod) -> String {
-        switch method {
-        case .HEAD:
-            return "HEAD"
-        case .GET:
-            return "GET"
-        case .POST:
-            return "POST"
-        case .PUT:
-            return "PUT"
-        case .PATCH:
-            return "PATCH"
-        case .DELETE:
-            return "DELETE"
-        default:
-            return ""
-        }
-    }
-    
     private func requestForHTTPRequestHead(_ request: HTTPRequestHead, eventLoop: EventLoop) -> MockNIOHTTPRequest? {
         guard let url = URLComponents(string: request.uri) else { return nil }
         let path = url.path
-        let method = stringForHTTPMethod(request.method)
+        // Methods Shock has no routes for, such as OPTIONS, match no route and so get the not-found response
+        let method = request.method.rawValue
         let headers = request.headers.reduce(into: [String: String](), { $0[$1.0.lowercased()] = $1.1 })
         let body = [UInt8]()
         let address = url.host
@@ -80,11 +62,19 @@ class MockNIOHTTPHandler {
                                 in channelHandlerContext: ChannelHandlerContext,
                                 version: HTTPVersion) {
         
-        // TODO
+        if let closeAfter = (middlewareContext.responseContext as? MockMiddlewareResponseContext)?.closeAfter {
+            // Timeout routes delay on the event loop's timer: blocking the thread would hold up every connection it serves
+            channelHandlerContext.eventLoop.scheduleTask(in: closeAfter) {
+                channelHandlerContext.close(promise: nil)
+            }
+            return
+        }
         
         let headers = middlewareContext.responseContext.headers
         let body = middlewareContext.responseContext.responseBody
-        let statusCode = middlewareContext.responseContext.statusCode
+        // Nothing set a status: no route matched and 404 handling is off, or a middleware left it unset.
+        // Sending 0 isn't a valid HTTP response, so the client would fail in a way that's hard to diagnose
+        let statusCode = middlewareContext.responseContext.statusCode == 0 ? 404 : middlewareContext.responseContext.statusCode
         
         // Write head
         let responseHead = httpResponseHeadForVersion(version,
@@ -140,10 +130,8 @@ extension MockNIOHTTPHandler: ChannelInboundHandler {
             }
             let responder = MiddlwareResponder(middleware: finalMiddleware,
                                                notFoundHandler: notFoundHandler)
-            responder.respond(to: handlerRequest).whenSuccess { (responseContext) in
-                if let finalContext = responseContext {
-                    self.handleResponse(forResponseContext: finalContext, in: context, version: version)
-                }
+            responder.respond(to: handlerRequest).whenSuccess { responseContext in
+                self.handleResponse(forResponseContext: responseContext, in: context, version: version)
             }
 
             self.httpRequest = nil
@@ -159,19 +147,7 @@ struct MiddlwareResponder {
     let middleware: [Middleware]
     let notFoundHandler: HandlerClosure?
     
-    let middlewareService = ThreadSpecificVariable<MiddlewareService>()
-    private func makeMiddlewareService(for eventLoop: EventLoop) -> MiddlewareService {
-        if let existingService = middlewareService.currentValue {
-            return existingService
-        }
-        
-        let newService = MiddlewareService(middleware: middleware, notFoundHandler: notFoundHandler)
-        middlewareService.currentValue = newService
-        return newService
-    }
-    
-    func respond(to request: MockNIOHTTPRequest) -> EventLoopFuture<MiddlewareContext?> {
-        let middlewareService = makeMiddlewareService(for: request.eventLoop)
-        return middlewareService.executeAll(forRequest: request)
+    func respond(to request: MockNIOHTTPRequest) -> EventLoopFuture<MiddlewareContext> {
+        MiddlewareService(middleware: middleware, notFoundHandler: notFoundHandler).executeAll(forRequest: request)
     }
 }

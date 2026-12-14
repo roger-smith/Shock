@@ -3,6 +3,7 @@
 import XCTest
 @testable import Shock
 
+@MainActor
 class MockHTTPMethodTests: XCTestCase {
     
     let simpleMock = """

@@ -1,6 +1,8 @@
 //  MockServer.swift
 
 import Foundation
+import NIO
+import NIOConcurrencyHelpers
 
 public class MockServer {
     
@@ -14,13 +16,19 @@ public class MockServer {
     public var selectedHTTPPort = 0
     public var selectedSocketPort = 0
     
-    public var loggingClosure: ((String?) -> Void)?
+    public var loggingClosure: (@Sendable (String?) -> Void)?
     
-    public enum MissingRouteHandlingPolicy {
+    public enum MissingRouteHandlingPolicy: Sendable {
         case assert
         case return404
     }
-    public var missingRouteHandlingPolicy: MissingRouteHandlingPolicy
+    /// Read by the not-found handler on the server's threads
+    private let missingRoutePolicy = NIOLockedValueBox(MissingRouteHandlingPolicy.return404)
+    
+    public var missingRouteHandlingPolicy: MissingRouteHandlingPolicy {
+        get { missingRoutePolicy.withLockedValue { $0 } }
+        set { missingRoutePolicy.withLockedValue { $0 = newValue } }
+    }
     
     public convenience init(port: Int = 9000, bundle: Bundle = Bundle.main) {
         self.init(portRange: port...port, bundle: bundle)
@@ -29,8 +37,7 @@ public class MockServer {
     public init(portRange: ClosedRange<Int>, bundle: Bundle = Bundle.main) {
         self.portRange = portRange
         self.responseFactory = MockHTTPResponseFactory(bundle: bundle)
-        self.httpServer = MockNIOHttpServer(responseFactory: self.responseFactory)
-        self.missingRouteHandlingPolicy = .return404
+        self.httpServer = MockNIOHttpServer()
     }
     
     // MARK: Server managements
@@ -81,9 +88,9 @@ Run `netstat -anptcp | grep LISTEN` to check which ports are in use.")
         }
         set {
             if newValue {
-                httpServer.notFoundHandler = { [weak self] request, response in
-                    guard let self = self else { return }
-                    switch self.missingRouteHandlingPolicy {
+                let missingRoutePolicy = self.missingRoutePolicy
+                httpServer.notFoundHandler = { request, response in
+                    switch missingRoutePolicy.withLockedValue({ $0 }) {
                     case .assert:
                         assertionFailure("Not handled: \(request.method) \(request.path)")
                     case .return404:
@@ -118,40 +125,56 @@ Run `netstat -anptcp | grep LISTEN` to check which ports are in use.")
             return
         }
         
+        // Build the response now: route handlers run on the server's threads, and a route can't go there
+        // because template data isn't Sendable. Routes never change, so every request gets the same response anyway
+        let prepared = preparedResponse(for: route)
         httpServer.register(route: route) { _, response in
-            
-            switch route {
-            case .redirect(_, let destination):
-                response.statusCode = 301
-                response.headers["Location"] = destination
+            if let closeAfter = prepared.closeAfter {
+                (response as? MockMiddlewareResponseContext)?.closeAfter = closeAfter
                 return
-            case .timeout(_, _, let timeoutInSeconds):
-                (response as? MockMiddlewareResponseContext)?.closeAfter = .seconds(Int64(timeoutInSeconds))
-                return
-            default:
-                break
             }
-            
-            response.statusCode = route.statusCode ?? 0
-            
-            if let responseHeaders = route.responseHeaders {
-                for responseHeader in responseHeaders {
-                    response.headers[responseHeader.key] = responseHeader.value
-                }
+            if let statusCode = prepared.statusCode {
+                response.statusCode = statusCode
             }
-            
-            var data: Data?
-            
-            if let filename = route.filename {
-                if let templateInfo = route.templateInfo {
-                    data = self.responseFactory.response(withTemplateFileName: filename, data: templateInfo)
-                } else {
-                    data = self.responseFactory.response(fromFileNamed: filename)
-                }
+            for (key, value) in prepared.headers {
+                response.headers[key] = value
             }
-            
-            response.responseBody = data
+            if prepared.setsBody {
+                response.responseBody = prepared.body
+            }
         }
+    }
+    
+    private struct PreparedResponse: Sendable {
+        var statusCode: Int?
+        var headers: [String: String] = [:]
+        var setsBody = false
+        var body: Data?
+        var closeAfter: TimeAmount?
+    }
+    
+    private func preparedResponse(for route: MockHTTPRoute) -> PreparedResponse {
+        switch route {
+        case .redirect(_, let destination):
+            return PreparedResponse(statusCode: 301, headers: ["Location": destination])
+        case .timeout(_, _, let timeoutInSeconds):
+            return PreparedResponse(closeAfter: .seconds(Int64(timeoutInSeconds)))
+        default:
+            break
+        }
+        
+        var data: Data?
+        if let filename = route.filename {
+            if let templateInfo = route.templateInfo {
+                data = responseFactory.response(withTemplateFileName: filename, data: templateInfo)
+            } else {
+                data = responseFactory.response(fromFileNamed: filename)
+            }
+        }
+        return PreparedResponse(statusCode: route.statusCode ?? 0,
+                                headers: route.responseHeaders ?? [:],
+                                setsBody: true,
+                                body: data)
     }
     
     public func setupSocket(route: MockSocketRoute) {

@@ -13,15 +13,18 @@ class MockNIOBaseServer {
     /// The server channel and the connections it has accepted, so `stop()` can close them all
     private struct Channels {
         var server: Channel?
+        var localAddress: String?
         var connections: [ObjectIdentifier: Channel] = [:]
         var isStopped = false
     }
     
     private let channels = NIOLockedValueBox(Channels())
     
-    private(set) var localAddress: String?
+    var localAddress: String? {
+        channels.withLockedValue { $0.localAddress }
+    }
     
-    func start(_ port: Int, childChannelInitializer: @escaping (Channel) -> EventLoopFuture<Void>) throws {
+    func start(_ port: Int, childChannelInitializer: @escaping @Sendable (Channel) -> EventLoopFuture<Void>) throws {
         let channels = self.channels
         // Every server shares NIO's process-wide threads, so creating and stopping one per test starts no threads
         let socketBootstrap = ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
@@ -55,8 +58,8 @@ class MockNIOBaseServer {
         guard let channelLocalAddress = channel.localAddress else {
             fatalError("Address was unable to bind. Please check that the socket was not closed or that the address family was understood.")
         }
-        localAddress = "\(channelLocalAddress)"
         channels.withLockedValue {
+            $0.localAddress = "\(channelLocalAddress)"
             $0.server = channel
             $0.isStopped = false
         }

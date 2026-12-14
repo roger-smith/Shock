@@ -10,16 +10,13 @@ class MockNIOHTTPHandler {
     
     private var httpRequest: HTTPRequestHead?
     private var handlerRequest: MockNIOHTTPRequest?
-    private var responseFactory: MockHTTPResponseFactory
     private var router: MockNIOHTTPRouter
     private var middleware: [Middleware]
     private var notFoundHandler: HandlerClosure?
     
-    init(responseFactory: MockHTTPResponseFactory,
-         router: MockNIOHTTPRouter,
+    init(router: MockNIOHTTPRouter,
          middleware: [Middleware],
          notFoundHandler: HandlerClosure?) {
-        self.responseFactory = responseFactory
         self.router = router
         self.middleware = middleware
         self.notFoundHandler = notFoundHandler
@@ -33,7 +30,7 @@ class MockNIOHTTPHandler {
         _ = context.writeAndFlush(self.wrapOutboundOut(.end(trailers)))
     }
     
-    private func requestForHTTPRequestHead(_ request: HTTPRequestHead, eventLoop: EventLoop) -> MockNIOHTTPRequest? {
+    private func requestForHTTPRequestHead(_ request: HTTPRequestHead) -> MockNIOHTTPRequest? {
         guard let url = URLComponents(string: request.uri) else { return nil }
         let path = url.path
         // Methods Shock has no routes for, such as OPTIONS, match no route and so get the not-found response
@@ -48,8 +45,7 @@ class MockNIOHTTPHandler {
             queryParams = queryItems.reduce(into: [(String, String)](), { $0.append(($1.name, $1.value ?? "")) })
         }
         
-        return MockNIOHTTPRequest(eventLoop: eventLoop,
-                                  path: path,
+        return MockNIOHTTPRequest(path: path,
                                   queryParams: queryParams,
                                   method: method,
                                   headers: headers,
@@ -64,8 +60,9 @@ class MockNIOHTTPHandler {
         
         if let closeAfter = (middlewareContext.responseContext as? MockMiddlewareResponseContext)?.closeAfter {
             // Timeout routes delay on the event loop's timer: blocking the thread would hold up every connection it serves
-            channelHandlerContext.eventLoop.scheduleTask(in: closeAfter) {
-                channelHandlerContext.close(promise: nil)
+            let channel = channelHandlerContext.channel
+            channel.eventLoop.scheduleTask(in: closeAfter) {
+                channel.close(promise: nil)
             }
             return
         }
@@ -112,7 +109,7 @@ extension MockNIOHTTPHandler: ChannelInboundHandler {
         switch reqPart {
         case .head(let request):
             self.httpRequest = request
-            self.handlerRequest = requestForHTTPRequestHead(request, eventLoop: context.eventLoop)
+            self.handlerRequest = requestForHTTPRequestHead(request)
         case .body(buffer: var bytes):
             guard var handlerRequest = self.handlerRequest else { return }
             handlerRequest.body += bytes.readBytes(length: bytes.readableBytes) ?? []
@@ -124,15 +121,13 @@ extension MockNIOHTTPHandler: ChannelInboundHandler {
             
             var finalMiddleware = middleware
             if router.requiresRouteMiddleware {
-                let routeMiddleware = MockRoutesMiddleware(router: self.router,
-                                                           responseFactory: self.responseFactory)
+                let routeMiddleware = MockRoutesMiddleware(router: self.router)
                 finalMiddleware.insert(routeMiddleware, at: 0)
             }
             let responder = MiddlwareResponder(middleware: finalMiddleware,
                                                notFoundHandler: notFoundHandler)
-            responder.respond(to: handlerRequest).whenSuccess { responseContext in
-                self.handleResponse(forResponseContext: responseContext, in: context, version: version)
-            }
+            let responseContext = responder.respond(to: handlerRequest)
+            handleResponse(forResponseContext: responseContext, in: context, version: version)
 
             self.httpRequest = nil
             self.handlerRequest = nil
@@ -147,7 +142,7 @@ struct MiddlwareResponder {
     let middleware: [Middleware]
     let notFoundHandler: HandlerClosure?
     
-    func respond(to request: MockNIOHTTPRequest) -> EventLoopFuture<MiddlewareContext> {
+    func respond(to request: MockNIOHTTPRequest) -> MiddlewareContext {
         MiddlewareService(middleware: middleware, notFoundHandler: notFoundHandler).executeAll(forRequest: request)
     }
 }

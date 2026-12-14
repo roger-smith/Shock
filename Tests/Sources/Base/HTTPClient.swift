@@ -5,7 +5,7 @@ import XCTest
 
 private let session = URLSession.shared
 
-typealias HTTPClientResult = (_ code: Int, _ response: String, _ headers: [String: String], _ error: Error?) -> Void
+typealias HTTPClientResult = @Sendable (_ code: Int, _ response: String, _ headers: [String: String], _ error: Error?) -> Void
 
 class HTTPClient {
     

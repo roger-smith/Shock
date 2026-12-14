@@ -2,8 +2,8 @@
 
 import Foundation
 
-public enum MockSocketRoute {
-    public typealias LogStashEchoClosure = (String) -> Void
+public enum MockSocketRoute: Sendable {
+    public typealias LogStashEchoClosure = @Sendable (String) -> Void
     
     case logStashEcho(LogStashEchoClosure)
     case collection(

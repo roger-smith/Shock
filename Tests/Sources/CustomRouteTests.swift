@@ -3,6 +3,7 @@
 import XCTest
 import Shock
 
+@MainActor
 class CustomRouteTests: ShockTestCase {
     
     func testCustomRoute() {
